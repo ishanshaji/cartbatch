@@ -67,9 +67,72 @@ function go(path, replace = false) {
 
 function accountBar() {
   account.innerHTML = user ? `<div class="account">
-    <span class="account-name"><span class="account-dot" aria-hidden="true">${escape(user.name.slice(0, 1).toUpperCase())}</span><span>${escape(user.name)}</span></span>
-    <button type="button" class="btn small quiet" data-action="logout">Sign out</button>
+    <a class="account-link" href="/profile" data-nav ${location.pathname === '/profile' ? 'aria-current="page"' : ''} aria-label="Your profile">
+      <span class="account-dot" aria-hidden="true">${escape(user.name.slice(0, 1).toUpperCase())}</span><span>${escape(user.name)}</span>
+    </a>
   </div>` : '';
+}
+
+const themeKey = 'cartbatch-theme';
+function savedTheme() {
+  try { return localStorage.getItem(themeKey) || 'system'; } catch { return 'system'; }
+}
+function applyTheme(theme) {
+  try {
+    if (theme === 'system') localStorage.removeItem(themeKey);
+    else localStorage.setItem(themeKey, theme);
+  } catch {
+    // Without storage the choice lasts until the page reloads.
+  }
+  if (theme === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+}
+
+function profile() {
+  const theme = savedTheme();
+  const option = (value, label) => `<label class="theme-option"><input type="radio" name="theme" ${attr('value', value)} ${theme === value ? 'checked' : ''}>
+    <span class="theme-swatch ${value}" aria-hidden="true"></span>${label}</label>`;
+  app.innerHTML = `<div class="profile">
+    <div class="profile-head">
+      <span class="profile-avatar" aria-hidden="true">${escape(user.name.slice(0, 1).toUpperCase())}</span>
+      <div><h1 class="heading">${escape(user.name)}</h1><p class="muted">${escape(user.email ?? '')}${user.email ? ' · ' : ''}${escape(user.campus ?? '')}</p></div>
+    </div>
+    <section class="profile-section" aria-labelledby="name-title">
+      <h2 class="section-title" id="name-title">Your name</h2>
+      <form class="form" id="profile-name">
+        <label>Name shown to your batchmates<input name="name" required maxlength="40" autocomplete="name" ${attr('value', user.name)}></label>
+        <p class="hint muted">Changes apply to new batches and messages.</p>
+        ${errorLine}
+        <div class="field-actions"><button class="btn secondary" type="submit">Save name</button></div>
+      </form>
+    </section>
+    <section class="profile-section" aria-labelledby="look-title">
+      <h2 class="section-title" id="look-title">Appearance</h2>
+      <fieldset class="theme-options"><legend>Theme</legend>
+        ${option('system', 'System')}${option('light', 'Light')}${option('dark', 'Dark')}
+      </fieldset>
+    </section>
+    <section class="profile-section danger-zone" aria-labelledby="account-title">
+      <h2 class="section-title" id="account-title">Account</h2>
+      <p class="muted">Signing out ends your session on this device. Sign in again any time with a code sent to your university email.</p>
+      <div><button type="button" class="btn secondary" data-action="logout">Sign out</button></div>
+    </section>
+  </div>`;
+  app.querySelector('.theme-options').addEventListener('change', event => {
+    applyTheme(event.target.value);
+    toast(event.target.value === 'system' ? 'Theme follows your device.' : `${event.target.value === 'dark' ? 'Dark' : 'Light'} theme on.`);
+  });
+  const form = app.querySelector('#profile-name');
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    busy(form, async () => {
+      const data = await api('/profile', { name: form.elements.name.value.trim() });
+      user = data.user;
+      accountBar();
+      profile();
+      toast('Name saved.');
+    });
+  });
 }
 
 function signIn(pending) {
@@ -725,8 +788,15 @@ async function page() {
     return;
   }
   if (!user) {
-    if (path.startsWith('/campus/')) returnTo = path.replace(/\/$/, '');
+    if (path.startsWith('/campus/') || path.startsWith('/profile')) returnTo = path.replace(/\/$/, '');
     go('/signin', true);
+    return;
+  }
+  accountBar();
+  if (path === '/profile' || path === '/profile/') {
+    current = null;
+    profile();
+    app.focus({ preventScroll: true });
     return;
   }
   app.innerHTML = '<p class="loading" role="status">Loading…</p>';

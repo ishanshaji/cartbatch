@@ -108,7 +108,7 @@ export function createApp(config, store) {
   const cookiePattern = new RegExp(`(?:^|; *)${cookieName}=([a-f0-9]{64})(?:;|$)`);
   // The signed-in user as the app sees them: on their university's shared feed, or null if it isn't supported.
   const onCampus = user => user && campuses.has(user.domain) ? { ...user, domain: canonical.get(user.domain) } : null;
-  const publicUser = user => ({ id: user.id, name: user.name, domain: user.domain, campus: campuses.get(user.domain) });
+  const publicUser = user => ({ id: user.id, name: user.name, email: user.email, domain: user.domain, campus: campuses.get(user.domain) });
   const headers = securityHeaders(config);
 
   async function rate(key, limit, window) {
@@ -417,6 +417,13 @@ export function createApp(config, store) {
         return json(200, { ok: true }, { 'Set-Cookie': sessionCookie('', 0) });
       }
       const user = await requireAccount(request);
+      if (path === '/api/profile') {
+        const body = await readJson(request, 4096);
+        await rate(`profile:${user.id}`, 10, 600_000);
+        const name = string(body.name, 40, 'your name');
+        await store.updateUserName(user.id, name);
+        return json(200, { user: publicUser({ ...user, name }) });
+      }
       const action = batchPath?.[2];
       const quoting = action === 'quote' && !batchPath[3];
       if (quoting) {

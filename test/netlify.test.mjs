@@ -178,6 +178,13 @@ test('Netlify function runs the full checkout on Supabase storage', async () => 
   assert.equal((await signIn('Maya')).id, maya.id);
   assert.equal(supabase.tables.cartbatch_users.length, 2);
 
+  // Profile: students see their own email and can rename themselves.
+  assert.equal((await call('/api/config', { cookie: maya.cookie })).content.user.email, 'maya@manit.ac.in');
+  assert.equal((await call('/api/profile', { cookie: maya.cookie, body: { name: 'Maya R' } })).content.user.name, 'Maya R');
+  await call('/api/profile', { cookie: maya.cookie, body: { name: '' }, status: 400 });
+  await call('/api/profile', { body: { name: 'Nobody' }, status: 401 });
+  assert.equal((await call('/api/config', { cookie: maya.cookie })).content.user.name, 'Maya R');
+  await call('/api/profile', { cookie: maya.cookie, body: { name: 'Maya' } });
   const created = (await call('/api/batches', { cookie: maya.cookie, body: item('Milkshake', 6000, true) })).content;
   // Student-mail and staff-mail addresses share the MANIT feed.
   const student = await signIn('Arjun', 'stu.manit.ac.in');

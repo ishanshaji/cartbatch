@@ -21,6 +21,11 @@
   status = 200
 
 [[redirects]]
+  from = "/profile"
+  to = "/app.html"
+  status = 200
+
+[[redirects]]
   from = "/universities"
   to = "/app.html"
   status = 200

@@ -114,6 +114,7 @@ export function openStore(path) {
       q.insertUser.run(user.id, user.email, user.name, user.domain, null);
       return user;
     },
+    updateUserName: (id, name) => { db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, id); },
     supabaseOwner: supabaseId => q.userBySupabase.get(supabaseId)?.id ?? null,
     linkSupabase: (userId, supabaseId) => { q.linkSupabase.run(supabaseId, userId); },
 

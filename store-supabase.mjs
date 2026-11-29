@@ -74,6 +74,9 @@ export function openSupabaseStore({ url, secretKey, request = fetch }) {
       });
       return toUser(created[0] ?? (await rest('cartbatch_users', `select=*&email=${eq(email)}`))[0]);
     },
+    async updateUserName(id, name) {
+      await rest('cartbatch_users', `id=${eq(id)}`, { method: 'PATCH', body: { name } });
+    },
     async supabaseOwner(supabaseId) {
       return (await rest('cartbatch_users', `select=id&supabase_id=${eq(supabaseId)}`))[0]?.id ?? null;
     },
