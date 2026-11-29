@@ -1,112 +1,146 @@
-# CartBatch
+<div align="center">
 
-CartBatch helps university students combine Instamart and Blinkit orders to reach the store’s order minimum without buying extra items they didn’t want. Students can also divide any shared fees and approve the exact checkout together. This package contains the local web app, backend, generated landing-page art, and test suite. It runs on Node.js 24 or newer with no package installation. See [Deploying to production](#deploying-to-production) for hosting it for real students.
+# 🧺 CartBatch
 
-## Run the local demo
+**Minimum order? Not again.**
 
-On Windows, double-click `Start CartBatch.cmd`, or open a terminal in this folder and run:
+Students at the same university combine small Instamart and Blinkit orders to reach the store minimum, so nobody pays a small-cart fee or buys filler items they didn't want.
 
-```powershell
+**[Live site → cartbatch-x4au.netlify.app](https://cartbatch-x4au.netlify.app)** · [Discord](https://discord.gg/SJAydsDwAx)
+
+![CartBatch landing page](docs/screenshots/landing.jpg)
+
+</div>
+
+## The problem
+
+Quick-commerce apps charge extra when your cart is below the minimum, which is often around ₹99. If you only want a ₹40 milkshake, you either pay the fee or buy things you don't need. Plenty of students on the same campus are in the same spot at the same time.
+
+## How it works
+
+1. **Post a craving.** Drop an Instamart or Blinkit product link into your campus feed and say whether you can host.
+2. **Find your batch.** Students at your university join with their own items until the cart clears the minimum.
+3. **Split the checkout.** The host uploads the store's real checkout. CartBatch splits shared fees exactly, and every member approves their share.
+4. **Pick up on campus.** The host orders and hands items over, and pickup and payment are tracked.
+
+| Campus feed | Batch chat and checkout split |
+|---|---|
+| ![Campus feed](docs/screenshots/campus-feed.jpg) | ![Batch checkout](docs/screenshots/batch-checkout.jpg) |
+
+| Dark mode | University picker on a phone |
+|---|---|
+| ![Dark mode](docs/screenshots/batch-dark.jpg) | <img src="docs/screenshots/phone-signin.jpg" alt="Phone sign-in" width="260"> |
+
+## Features
+
+- **Verified campuses only:** passwordless sign-in with a one-time code sent to a university email. A database hook rejects signups from other domains.
+- **Campus feeds:** each university sees only its own requests. Several email domains can share a feed (for example `manit.ac.in` and `stu.manit.ac.in`).
+- **Fair checkout splits:** fees and discounts are split in exact paise, equally or by custom amounts. Shares always add up to the store total.
+- **Versioned approvals:** if the bill changes, everyone has to approve again, and a fresh receipt screenshot is required.
+- **Private receipts:** screenshots are kept in private storage and are visible only to members of that checkout.
+- **Pickup and payment tracking**, issue reports and a batch chat.
+- **Profile** with name editing and a light, dark or system theme.
+- **"Request your university"** form for campuses that aren't supported yet.
+- **Abuse protection:** rate limits, strict origin and host checks, a content security policy, and automatic cleanup of inactive data.
+
+## Tech stack
+
+| Layer | Tools |
+|---|---|
+| Frontend | Vanilla HTML, CSS and JavaScript with no framework or build step; responsive, with a light/dark theme |
+| Backend | Node.js 24 (ES modules) with **no npm dependencies**. One request handler runs locally and on Netlify Functions. |
+| Data | Supabase Postgres through PostgREST, with row-level security and optimistic locking. Receipts are in Supabase Storage. |
+| Auth | Supabase email OTP, a Postgres "before user created" hook and HttpOnly session cookies |
+| Email | Brevo SMTP |
+| Hosting | Netlify (static pages, functions and an hourly scheduled cleanup) |
+| Tests | Node's built-in test runner, with end-to-end flows against SQLite and a simulated Supabase |
+
+```
+Browser ──► Netlify CDN (public/) ──► Netlify Function /api/* (app.mjs)
+                                          ├─► Supabase Auth (OTP via Brevo)
+                                          ├─► Supabase Postgres (users, sessions, batches, rate limits)
+                                          └─► Supabase Storage (private receipt screenshots)
+```
+
+---
+
+## Developer guide
+
+### Run the local demo
+
+Requires Node.js 24+. There's nothing to install.
+
+```bash
 npm run demo
 ```
 
-Open **http://localhost:4173**. Choose **Go CartBatching** or **Campus sign-in** and select a fictional student. Enter the six-digit demo code shown on the verification screen. Use a separate incognito window or browser profile for another student.
+Open **http://localhost:4173**, pick a fictional university and student, and enter the demo code shown on screen. Use a separate browser profile for a second student. Kiran, Maya and Dev share Ridgeway University; Isha is at Lakeview Institute. On Windows you can also double-click `Start CartBatch.cmd`.
 
-Kiran, Maya and Dev share Ridgeway University. Isha sees Lakeview Institute. Seeded requests appear on the first demo run and expire after 15 minutes. Post fresh requests any time. The demo is restricted to loopback, uses fictional domains, and stores its data separately from real accounts.
+### Run the tests
 
-## Enable university email verification with Supabase
-
-1. Copy `.env.example` to `.env` or use the existing local configuration. Set `SUPABASE_URL` to the project’s HTTPS API origin and `SUPABASE_PUBLISHABLE_KEY` to its publishable key. Set `CARTBATCH_CAMPUSES` to your exact campus email domains. Keep `.env` out of any published package.
-2. In Supabase, enable the Email provider and **Confirm email**. In **Authentication → Email Templates**, put `<p>Your CartBatch code is {{ .Token }}.</p>` in both **Confirm signup** and **Magic Link**. New students receive the signup template and returning students receive the Magic Link template. See [Supabase email OTP](https://supabase.com/docs/guides/auth/auth-email-passwordless).
-3. In the Supabase SQL Editor, run [the campus signup hook](supabase/campus-signup-hook.sql), then enable `public.cartbatch_check_signup_domain` as the **Before User Created** Postgres hook under **Authentication → Hooks**. The supplied SQL allows `manit.ac.in`. When adding universities, update this table and `CARTBATCH_CAMPUSES` together. See [Supabase signup hooks](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook).
-4. Configure custom SMTP in Supabase. For a small pilot, a Gmail account with 2-Step Verification and App Passwords can send through `smtp.gmail.com` on port `587`. Enter the full Gmail address as sender and username, `CartBatch` as sender name, and the Google App Password directly in Supabase. The university inbox receives the code. Alternatively, use Resend with a verified sending domain. Set the email OTP length to six digits for this app. [Google App Passwords](https://support.google.com/accounts/answer/185833) · [Supabase SMTP setup](https://supabase.com/kb/troubleshooting/using-google-smtp-with-supabase-custom-smtp-ZZzU4Y) · [Resend SMTP setup](https://resend.com/docs/send-with-supabase-smtp).
-5. Run `npm start` and visit **http://localhost:4173/signin**. Enter a university address you can access and verify the code. **Start CartBatch.cmd** launches the fictional demo.
-
-Example domain mapping:
-
-```text
-CARTBATCH_CAMPUSES={"students.example.edu":"Example University","mail.another.example":"Another University"}
-```
-
-Domains that map to the same university name share one feed, e.g. `{"manit.ac.in":"MANIT","stu.manit.ac.in":"MANIT"}` puts staff and student mail on the MANIT feed. Students pick their university at `/signin`. Anyone using an unsupported email is sent to `/universities`, where they can request their university. Requests are saved to the `cartbatch_university_requests` table (Supabase) or `university_requests` (SQLite). Batch chats and checkout screenshots are only available to batch members. The app binds to `127.0.0.1` by default. Set `PORT` to change the local port. Demo data is saved at `data/demo.sqlite` and verified-account data is saved at `data/cartbatch.sqlite`.
-
-The login integration uses Supabase to confirm the email and then issues CartBatch’s local session cookie. Requests, messages, receipts, and checkout approvals still use SQLite. The original direct Resend mode remains available when both Supabase variables are empty and `RESEND_API_KEY` and `CARTBATCH_EMAIL_FROM` are set.
-
-## Try a checkout
-
-1. Open an Instamart request as Maya with a ₹60 item and opt to host. Join as Kiran in a separate browser profile with a ₹40 item.
-2. As Maya, upload a cropped sample checkout image. Add ₹20 delivery and ₹10 handling, and enter ₹130 as the store total. Pin the checkout.
-3. Approve as Kiran. As Maya, edit the checkout to add a ₹30 rain surge, update the store total to ₹160, and upload a screenshot of the revised bill. Both accounts need to approve again. Their revised shares are ₹70 and ₹90.
-4. After both approvals, as Maya mark the order placed, enter the campus pickup spot, then record pickup and settlement.
-
-CartBatch records orders, approved splits, and payments the host confirms. Checkout and payment happen through the chosen store and directly between batch members. The fee checklist is based on the [Instamart terms](https://instamart.in/instamart-terms-of-use) and [Blinkit terms](https://blinkit.com/terms).
-
-## Run checks
-
-```powershell
+```bash
 npm test
 ```
 
-The tests use a temporary database and cover campus isolation, private screenshots, versioned approval, exact split arithmetic, checkout changes, pickup, persistence after restart, legacy-database migration, retention cleanup, the health check, proxy-aware rate limits and graceful shutdown. CI runs them on every push.
+The tests cover campus isolation, private screenshots, versioned approval, exact split arithmetic, checkout changes, pickup, rate limits, the Netlify function running against a simulated Supabase (including concurrent edits), migration and cleanup.
 
-## Hosting on Netlify with Supabase
+### Project layout
 
-This is the free, serverless option. Netlify serves the pages and runs the API as a function ([`netlify/functions/api.mjs`](netlify/functions/api.mjs)). Supabase stores users, sessions, batches and rate limits in Postgres, and keeps receipt screenshots in a private Storage bucket ([`store-supabase.mjs`](store-supabase.mjs)). An hourly scheduled function cleans up expired and inactive data.
+| Path | Purpose |
+|---|---|
+| `app.mjs` | API logic (web `Request` → `Response`), shared by every host |
+| `domain.mjs` | Batch, checkout and split rules |
+| `store-supabase.mjs` / `store-sqlite.mjs` | Storage backends with the same interface |
+| `supabase-auth.mjs` | Sending and verifying OTP codes |
+| `netlify/` | Netlify entry points (API and hourly cleanup) |
+| `server.mjs` | Local and self-hosted Node server (SQLite) |
+| `public/` | Pages, styles, scripts and art, including `terms.html` and `privacy.html` |
+| `supabase/` | Database schema and the signup domain hook |
+| `deploy/` | systemd, Caddy and installer files for self-hosting |
 
-1. **Database.** In the Supabase SQL Editor, run [`supabase/schema.sql`](supabase/schema.sql) and [the campus signup hook](supabase/campus-signup-hook.sql). The tables have row-level security on and no public grants, so only the server can read them.
-2. **Netlify environment variables** (Project configuration → Environment variables):
+### Deploy on Netlify with Supabase (free)
+
+1. **Database:** in the Supabase SQL Editor, run [`supabase/schema.sql`](supabase/schema.sql) and [`supabase/campus-signup-hook.sql`](supabase/campus-signup-hook.sql), then enable `public.cartbatch_check_signup_domain` as the **Before User Created** hook (Authentication → Hooks).
+2. **Supabase Auth:**
+   - Set up custom SMTP. Brevo works with `smtp-relay.brevo.com`; use port **2525** if 587 times out.
+   - Set the email OTP length to 6 and the expiry to 600 seconds.
+   - Use `{{ .Token }}` in the **Magic Link** and **Confirm signup** templates.
+   - Set the **Site URL** to your site.
+3. **Netlify environment variables:**
 
    | Name | Value |
    |---|---|
    | `CARTBATCH_ORIGIN` | `https://<your-site>.netlify.app` |
-   | `CARTBATCH_CAMPUSES` | `{"manit.ac.in":"MANIT"}` |
-   | `SUPABASE_URL` | The Supabase project URL |
+   | `CARTBATCH_CAMPUSES` | `{"manit.ac.in":"MANIT","stu.manit.ac.in":"MANIT"}` |
+   | `SUPABASE_URL` | Supabase project URL |
    | `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…` |
-   | `SUPABASE_SECRET_KEY` | `sb_secret_…` from Supabase → Project Settings → API Keys. Mark it **secret**. It must never reach the browser. |
+   | `SUPABASE_SECRET_KEY` | `sb_secret_…`, marked **secret**. It must never reach the browser. |
 
-3. **Deploy.** In Netlify, open the project and choose **Link repository** (Project configuration → Build & deploy), pick this GitHub repository and its branch, and leave the build command empty. `netlify.toml` already sets everything else. Each push redeploys.
-4. **Supabase Auth.** Complete steps 2–4 of [the email setup](#enable-university-email-verification-with-supabase): the email templates, enabling the signup hook and SMTP. Then visit `/healthz`, which returns `{"ok":true}` once the database is reachable, and do a test sign-in.
+4. **Deploy:** link this repository in Netlify and leave the build command empty, because `netlify.toml` configures the rest. `/healthz` returns `{"ok":true}` when the database is reachable.
 
-Receipt screenshots are limited to 3 MB to fit Netlify's request size. Netlify functions run in the US, so each request takes a few hundred milliseconds longer than self-hosting would. That's fine for a pilot.
+Receipt screenshots are limited to 3 MB to fit Netlify's request size. When adding a university, update both `CARTBATCH_CAMPUSES` and the `private.cartbatch_signup_domains` table. University requests appear in the `cartbatch_university_requests` table.
 
-## Deploying to production
+### Self-hosting (Node and SQLite)
 
-CartBatch runs as a single Node 24 process with SQLite on a persistent disk. Put a TLS reverse proxy in front of it.
+`server.mjs` runs CartBatch as one Node process with SQLite, behind a TLS reverse proxy. See [`.env.example`](.env.example) for the settings.
 
-1. **Configure.** Copy `.env.example` to `.env` (mode `600`). Set `NODE_ENV=production`, the exact public HTTPS `CARTBATCH_ORIGIN`, `CARTBATCH_CAMPUSES` and the Supabase values. The server won't start in production without a public HTTPS origin, at least one campus and an email provider, and it refuses demo mode.
-2. **Proxy.** [`deploy/Caddyfile`](deploy/Caddyfile) is a minimal example with automatic certificates. The proxy must pass the original `Host` header. Keep the Node listener on loopback. Set `CARTBATCH_TRUST_PROXY=1` only when your proxy appends `X-Forwarded-For`, so sign-in rate limits apply per student rather than to the whole campus.
-3. **Run it** with one of these:
-   - **systemd:** [`deploy/cartbatch.service`](deploy/cartbatch.service) restarts on failure, keeps data in `/var/lib/cartbatch` and sandboxes the process.
-   - **Docker:** `docker build -t cartbatch .`, then `docker run -d --env-file .env -p 127.0.0.1:4173:4173 -v cartbatch-data:/data cartbatch`. The image runs as an unprivileged user and has a built-in health check.
-4. **Monitor.** `GET /healthz` returns `200 {"ok":true}` while the database is reachable and `503` during shutdown. It answers on any Host header, so load balancers can use it. In production each request logs one JSON line (time, method, path, status, duration) to stdout. Client IPs and request bodies aren't logged. Set `CARTBATCH_ACCESS_LOG=1` to get the same log in development.
-5. **Retention.** Every hour, expired sessions are deleted, and so are batches with no activity for `CARTBATCH_RETENTION_DAYS` (default 90), along with their receipt screenshots. Set it to `0` to keep everything.
-6. **Shutdown.** On `SIGTERM` the server stops accepting connections, finishes in-flight requests (up to 10 seconds) and closes the database cleanly.
+- **One-command install:** on an Ubuntu VM (for example Oracle Cloud Always Free), run:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/ishanshaji/cartbatch/main/deploy/install.sh | sudo bash
+  ```
+  It installs Node and Caddy, gets HTTPS and sets up daily backups.
+- **Docker:**
+  ```bash
+  docker build -t cartbatch .
+  ```
+  ```bash
+  docker run -d --env-file .env -p 127.0.0.1:4173:4173 -v cartbatch-data:/data cartbatch
+  ```
+- **Backups:** `npm run backup` takes a verified snapshot (sessions are removed) into `data/backups`.
+- **Production guards:** the server refuses to start without a public HTTPS origin, campuses and an email provider. Set `CARTBATCH_TRUST_PROXY=1` behind a proxy so rate limits apply per student. Inactive batches are deleted after `CARTBATCH_RETENTION_DAYS` (default 90).
 
-Before inviting students, complete a first-time and a returning sign-in with an inbox you control at the exact allowed domain. Confirm a real code arrives, sign out, and verify that a new code works. The automated tests use fixtures for email delivery.
+### Notes
 
-### Free hosting on your own server
+CartBatch is an independent student project and is not affiliated with Swiggy Instamart, Blinkit or any university. Orders and payments happen on the store's app and directly between students. See the [Terms](https://cartbatch-x4au.netlify.app/terms) and [Privacy Policy](https://cartbatch-x4au.netlify.app/privacy).
 
-[Oracle Cloud Always Free](https://www.oracle.com/cloud/free/) (an Ampere A1 VM) and the [Google Cloud free tier](https://cloud.google.com/free/docs/free-cloud-features#compute) (an e2-micro VM in a US region) both give you a free Linux server you fully control. Create an **Ubuntu 24.04** VM, allow inbound TCP **80** and **443** in the provider's firewall (Oracle: VCN security list; Google: tick "Allow HTTP/HTTPS traffic"), SSH in, and run:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/ishanshaji/cartbatch/main/deploy/install.sh | sudo bash
-```
-
-The [installer](deploy/install.sh) installs Node 24 and Caddy, asks for your Supabase URL, publishable key and campus domains, gets an HTTPS certificate, and starts CartBatch with daily backups. Without a domain, it uses `<server-ip>.sslip.io`, a free hostname that points at your server. To use your own domain, point it at the server and pass `DOMAIN=cartbatch.example.edu`. Run the installer again to deploy updates. For a private repository, pass `REPO_URL=https://<token>@github.com/owner/repo.git`.
-
-After installing, add the site URL to Supabase under **Authentication → URL Configuration**.
-
-### Storage and upgrades
-
-Users, sessions, batches and receipts are stored in separate SQLite tables, so each request touches only the rows it needs. Databases created by earlier versions, which kept everything in one JSON document, are migrated automatically and atomically on first start. Take a backup before upgrading.
-
-### Backups
-
-Run `npm run backup` for a consistent, verified snapshot in the data directory's `backups` folder (`npm run backup -- --demo` for the fictional data). [`deploy/cartbatch-backup.timer`](deploy/cartbatch-backup.timer) schedules one daily. Snapshots omit active sessions, so every student signs in again after a recovery. Copy snapshots to a separate disk or host and keep them private, because they contain student emails and receipts.
-
-To rehearse recovery, copy a snapshot into an empty directory as `cartbatch.sqlite` (or `demo.sqlite`), set `CARTBATCH_DATA` to that directory and start a second instance on a free port.
-
-### Known limits
-
-- Run only one process per database. Sign-in codes and rate-limit counters are kept in memory, so they reset on restart and aren't shared between processes.
-- Screenshots are stored inside SQLite, up to 64 MB per batch. Watch disk usage.
+Questions or feedback: [Discord](https://discord.gg/SJAydsDwAx).
