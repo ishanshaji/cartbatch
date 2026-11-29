@@ -49,6 +49,26 @@ npm test
 
 The tests use a temporary database and cover campus isolation, private screenshots, versioned approval, exact split arithmetic, checkout changes, pickup, persistence after restart, legacy-database migration, retention cleanup, the health check, proxy-aware rate limits and graceful shutdown. CI runs them on every push.
 
+## Hosting on Netlify with Supabase
+
+This is the free, serverless option. Netlify serves the pages and runs the API as a function ([`netlify/functions/api.mjs`](netlify/functions/api.mjs)). Supabase stores users, sessions, batches and rate limits in Postgres, and keeps receipt screenshots in a private Storage bucket ([`store-supabase.mjs`](store-supabase.mjs)). An hourly scheduled function cleans up expired and inactive data.
+
+1. **Database.** In the Supabase SQL Editor, run [`supabase/schema.sql`](supabase/schema.sql) and [the campus signup hook](supabase/campus-signup-hook.sql). The tables have row-level security on and no public grants, so only the server can read them.
+2. **Netlify environment variables** (Project configuration → Environment variables):
+
+   | Name | Value |
+   |---|---|
+   | `CARTBATCH_ORIGIN` | `https://<your-site>.netlify.app` |
+   | `CARTBATCH_CAMPUSES` | `{"manit.ac.in":"MANIT"}` |
+   | `SUPABASE_URL` | The Supabase project URL |
+   | `SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…` |
+   | `SUPABASE_SECRET_KEY` | `sb_secret_…` from Supabase → Project Settings → API Keys. Mark it **secret**. It must never reach the browser. |
+
+3. **Deploy.** In Netlify, open the project and choose **Link repository** (Project configuration → Build & deploy), pick this GitHub repository and its branch, and leave the build command empty. `netlify.toml` already sets everything else. Each push redeploys.
+4. **Supabase Auth.** Complete steps 2–4 of [the email setup](#enable-university-email-verification-with-supabase): the email templates, enabling the signup hook and SMTP. Then visit `/healthz`, which returns `{"ok":true}` once the database is reachable, and do a test sign-in.
+
+Receipt screenshots are limited to 3 MB to fit Netlify's request size. Netlify functions run in the US, so each request takes a few hundred milliseconds longer than self-hosting would. That's fine for a pilot.
+
 ## Deploying to production
 
 CartBatch runs as a single Node 24 process with SQLite on a persistent disk. Put a TLS reverse proxy in front of it.
