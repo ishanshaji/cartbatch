@@ -133,6 +133,10 @@ export function openSupabaseStore({ url, secretKey, request = fetch }) {
       return { mime: response.headers.get('content-type'), data: Buffer.from(await response.arrayBuffer()) };
     },
 
+    async addUniversityRequest({ id, university, email }) {
+      await rest('cartbatch_university_requests', '', { method: 'POST', body: { id, university, email } });
+    },
+
     async hit(key, limit, window) {
       return (await rpc('cartbatch_hit', { p_key: key, p_limit: limit, p_window_ms: window })) === true;
     },

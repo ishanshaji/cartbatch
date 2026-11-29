@@ -16,6 +16,16 @@
   status = 200
 
 [[redirects]]
+  from = "/signin/*"
+  to = "/app.html"
+  status = 200
+
+[[redirects]]
+  from = "/universities"
+  to = "/app.html"
+  status = 200
+
+[[redirects]]
   from = "/campus"
   to = "/app.html"
   status = 200

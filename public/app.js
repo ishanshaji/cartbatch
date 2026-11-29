@@ -15,6 +15,8 @@ let tab = 'open', filter = 'All', query = '';
 let routeVersion = 0;
 let actionPending = false;
 let returnTo = '/campus';
+let selectedCampus = null;
+let unsupportedEmail = '';
 const accountChanges = new BroadcastChannel('cartbatch-account');
 accountChanges.onmessage = () => location.reload();
 
@@ -76,8 +78,9 @@ function signIn(pending) {
   </div>` : '';
   app.innerHTML = `<div class="sign-layout">
     <section class="sign-form">
-      <h1 class="heading">${pending ? 'Check your email.' : 'Sign in to your campus.'}</h1>
-      <p class="muted">${pending ? `Enter the six-digit code we sent to <strong>${escape(pending.email)}</strong>.` : config.campusDomain ? `Use your <strong>@${escape(config.campusDomain)}</strong> email to see who’s ordering on campus.` : 'Your university email connects you to your campus’s CartBatch feed.'}</p>
+      ${pending ? '' : '<a class="back-link" href="/signin" data-nav>← Choose a different university</a>'}
+      <h1 class="heading">${pending ? 'Check your email.' : `Sign in to ${escape(selectedCampus?.name ?? 'your campus')}.`}</h1>
+      <p class="muted">${pending ? `Enter the six-digit code we sent to <strong>${escape(pending.email)}</strong>.` : 'Use your university email to see who’s ordering on campus.'}</p>
       ${pending ? `<form class="form" id="verify">
         <label>Verification code<input name="code" inputmode="numeric" pattern="[0-9]{6}" required maxlength="6" spellcheck="false" autocomplete="one-time-code"></label>
         ${pending.demoCode ? `<p class="code-preview">Demo code <strong>${escape(pending.demoCode)}</strong></p>` : ''}
@@ -132,11 +135,54 @@ function signIn(pending) {
       event.preventDefault();
       busy(form, async () => {
         const fields = Object.fromEntries(new FormData(form));
-        const { demoCode } = await api('/auth/code', { email: fields.email.trim() });
-        signIn({ name: fields.name.trim(), email: fields.email.trim(), demoCode });
+        try {
+          const { demoCode } = await api('/auth/code', { email: fields.email.trim() });
+          signIn({ name: fields.name.trim(), email: fields.email.trim(), demoCode });
+        } catch (error) {
+          if (error.code !== 'campus_unavailable') throw error;
+          unsupportedEmail = fields.email.trim();
+          go('/universities');
+        }
       });
     });
   }
+}
+
+// University picker, plus a form to request a university that isn't on CartBatch yet.
+function universities(fromUnsupportedEmail = false) {
+  const missing = fromUnsupportedEmail && unsupportedEmail;
+  app.innerHTML = `<div class="sign-layout">
+    <section class="sign-form">
+      <h1 class="heading">${missing ? 'Your university isn’t here yet.' : 'Choose your university.'}</h1>
+      <p class="muted">${missing ? `CartBatch doesn’t support <strong>${escape(unsupportedEmail)}</strong> yet. Request your university below, or pick one that’s available.` : 'Pick your university, then sign in with your university email.'}</p>
+      <h2 class="list-label">Available now</h2>
+      <ul class="campus-list">${config.campuses.map(campus => `<li><a class="campus-option" href="/signin/${escape(campus.id)}" data-nav>
+        <span>${escape(campus.name)}</span><span aria-hidden="true">→</span></a></li>`).join('')}</ul>
+      <section class="request-box" aria-labelledby="request-title">
+        <h2 class="section-title" id="request-title">Don’t see your university?</h2>
+        <p class="muted">Tell us where you study and we’ll add it as more campuses join.</p>
+        <form class="form" id="request">
+          <label>University name<input name="university" required maxlength="120" autocomplete="organization"></label>
+          <label>Your email <span class="hint">Optional. We’ll tell you when it’s live.</span><input name="email" type="email" maxlength="254" autocapitalize="none" spellcheck="false" autocomplete="email" ${attr('value', missing ? unsupportedEmail : '')}></label>
+          ${errorLine}
+          <div class="field-actions"><button class="btn secondary" type="submit">Request my university</button></div>
+        </form>
+      </section>
+    </section>
+    <div class="sign-art" aria-hidden="true"><img src="/assets/basket.webp" width="1200" height="900" alt="">
+      <div class="sign-receipt"><span>₹99 cart minimum</span><small>₹40 yours + ₹60 batchmate</small><strong>Minimum met</strong></div>
+    </div>
+  </div>`;
+  const form = app.querySelector('#request');
+  if (missing) form.elements.university.focus();
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    busy(form, async () => {
+      const fields = Object.fromEntries(new FormData(form));
+      await api('/requests', { university: fields.university.trim(), email: fields.email.trim() });
+      form.outerHTML = `<p class="request-done" role="status">Thanks! We’ve noted <strong>${escape(fields.university.trim())}</strong>.${fields.email.trim() ? ' We’ll email you when it’s live.' : ''}</p>`;
+    });
+  });
 }
 
 function board() {
@@ -663,9 +709,18 @@ async function page() {
   const version = ++routeVersion;
   if (modal.open) modal.close();
   const path = location.pathname;
-  if (path.startsWith('/signin')) {
-    if (user) go('/campus', true);
-    else signIn();
+  if (path.startsWith('/signin') || path.startsWith('/universities')) {
+    if (user) {
+      go('/campus', true);
+      return;
+    }
+    const campus = path.startsWith('/signin/') && config.campuses.find(entry => entry.id === path.split('/')[2]);
+    if (campus) {
+      selectedCampus = campus;
+      signIn();
+    } else {
+      universities(path.startsWith('/universities'));
+    }
     return;
   }
   if (!user) {

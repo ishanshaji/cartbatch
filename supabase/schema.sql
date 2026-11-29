@@ -42,10 +42,18 @@ create table if not exists public.cartbatch_rate_limits (
 
 create table if not exists public.cartbatch_meta (key text primary key, value text not null);
 
+-- "Request your university" submissions. Read them in the Supabase Table Editor.
+create table if not exists public.cartbatch_university_requests (
+  id uuid primary key,
+  university text not null,
+  email text,
+  created_at timestamptz not null default now()
+);
+
 do $$
 declare t text;
 begin
-  foreach t in array array['cartbatch_users', 'cartbatch_sessions', 'cartbatch_batches', 'cartbatch_rate_limits', 'cartbatch_meta'] loop
+  foreach t in array array['cartbatch_users', 'cartbatch_sessions', 'cartbatch_batches', 'cartbatch_rate_limits', 'cartbatch_meta', 'cartbatch_university_requests'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on table public.%I from anon, authenticated', t);
     execute format('grant all on table public.%I to service_role', t);

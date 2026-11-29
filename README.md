@@ -28,7 +28,7 @@ Example domain mapping:
 CARTBATCH_CAMPUSES={"students.example.edu":"Example University","mail.another.example":"Another University"}
 ```
 
-Each exact domain has its own feed. Batch chats and checkout screenshots are only available to batch members. The app binds to `127.0.0.1` by default. Set `PORT` to change the local port. Demo data is saved at `data/demo.sqlite` and verified-account data is saved at `data/cartbatch.sqlite`.
+Domains that map to the same university name share one feed, e.g. `{"manit.ac.in":"MANIT","stu.manit.ac.in":"MANIT"}` puts staff and student mail on the MANIT feed. Students pick their university at `/signin`. Anyone using an unsupported email is sent to `/universities`, where they can request their university. Requests are saved to the `cartbatch_university_requests` table (Supabase) or `university_requests` (SQLite). Batch chats and checkout screenshots are only available to batch members. The app binds to `127.0.0.1` by default. Set `PORT` to change the local port. Demo data is saved at `data/demo.sqlite` and verified-account data is saved at `data/cartbatch.sqlite`.
 
 The login integration uses Supabase to confirm the email and then issues CartBatch’s local session cookie. Requests, messages, receipts, and checkout approvals still use SQLite. The original direct Resend mode remains available when both Supabase variables are empty and `RESEND_API_KEY` and `CARTBATCH_EMAIL_FROM` are set.
 

@@ -19,7 +19,7 @@ create policy cartbatch_auth_reads_domains
   using (true);
 
 insert into private.cartbatch_signup_domains (domain)
-values ('manit.ac.in')
+values ('manit.ac.in'), ('stu.manit.ac.in')
 on conflict (domain) do nothing;
 
 create or replace function public.cartbatch_check_signup_domain(event jsonb)

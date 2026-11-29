@@ -29,6 +29,9 @@ export function openStore(path) {
     CREATE INDEX IF NOT EXISTS batch_members_by_user ON batch_members(user_id);
     CREATE TABLE IF NOT EXISTS screenshots (id TEXT PRIMARY KEY, batch TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL);
     CREATE INDEX IF NOT EXISTS screenshots_by_batch ON screenshots(batch);
+    CREATE TABLE IF NOT EXISTS university_requests (
+      id TEXT PRIMARY KEY, university TEXT NOT NULL, email TEXT, created_at INTEGER NOT NULL
+    );
   `);
 
   const q = {
@@ -133,6 +136,10 @@ export function openStore(path) {
 
     putScreenshot: (id, batch, mime, data) => { q.putScreenshot.run(id, batch, mime, data); },
     getScreenshot: (id, batch) => q.getScreenshot.get(id, batch) ?? null,
+
+    addUniversityRequest: ({ id, university, email, createdAt }) => {
+      db.prepare('INSERT INTO university_requests VALUES (?, ?, ?, ?)').run(id, university, email, createdAt);
+    },
 
     // Fixed-window counter. Kept in memory: the local server is a single process.
     hit(key, limit, window) {

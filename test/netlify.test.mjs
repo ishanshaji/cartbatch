@@ -10,7 +10,7 @@ const site = 'https://cartbatch-test.netlify.app';
 const receipt = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZ0AAAAASUVORK5CYII=';
 
 function fakeSupabase() {
-  const tables = { cartbatch_users: [], cartbatch_sessions: [], cartbatch_batches: [], cartbatch_rate_limits: [], cartbatch_meta: [] };
+  const tables = { cartbatch_university_requests: [], cartbatch_users: [], cartbatch_sessions: [], cartbatch_batches: [], cartbatch_rate_limits: [], cartbatch_meta: [] };
   const unique = { cartbatch_users: ['id', 'email', 'supabase_id'], cartbatch_sessions: ['id'], cartbatch_batches: ['id'], cartbatch_meta: ['key'] };
   const files = new Map();
   const stats = { conflicts: 0 };
@@ -130,7 +130,7 @@ test('Netlify function runs the full checkout on Supabase storage', async () => 
   const supabase = fakeSupabase();
   globalThis.fetch = supabase.fetch;
   Object.assign(process.env, {
-    URL: site, CARTBATCH_CAMPUSES: '{"manit.ac.in":"MANIT"}',
+    URL: site, CARTBATCH_CAMPUSES: '{"manit.ac.in":"MANIT","stu.manit.ac.in":"MANIT"}',
     SUPABASE_URL: supabaseUrl, SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', SUPABASE_SECRET_KEY: secretKey,
   });
   const { default: api } = await import('../netlify/functions/api.mjs');
@@ -147,8 +147,8 @@ test('Netlify function runs the full checkout on Supabase storage', async () => 
     assert.equal(response.status, status, `${path}: ${JSON.stringify(content)}`);
     return { content, cookie: response.headers.get('set-cookie')?.split(';')[0], headers: response.headers };
   }
-  async function signIn(name) {
-    const email = `${name.toLowerCase()}@manit.ac.in`;
+  async function signIn(name, domain = 'manit.ac.in') {
+    const email = `${name.toLowerCase()}@${domain}`;
     await call('/api/auth/code', { body: { email } });
     await call('/api/auth/verify', { body: { email, name, code: '000000' }, status: 400 });
     const session = await call('/api/auth/verify', { body: { email, name, code: '123456' } });
@@ -159,7 +159,19 @@ test('Netlify function runs the full checkout on Supabase storage', async () => 
 
   assert.equal((await call('/healthz')).content.ok, true);
   await call('/api/feed', { status: 401 });
-  await call('/api/auth/code', { body: { email: 'someone@gmail.com' }, status: 403 });
+  const refused = await call('/api/auth/code', { body: { email: 'someone@gmail.com' }, status: 403 });
+  assert.equal(refused.content.code, 'campus_unavailable');
+  assert.deepEqual((await call('/api/config')).content.campuses, [{ id: 'manit', name: 'MANIT' }]);
+
+  // Requests for new universities are stored without signing in, and are rate-limited.
+  await call('/api/requests', { body: { university: 'IIT Bombay', email: 'Someone@IITB.ac.in' }, ip: '192.0.2.50' });
+  await call('/api/requests', { body: { university: 'NIT Trichy', email: '' }, ip: '192.0.2.50' });
+  await call('/api/requests', { body: { university: '', email: '' }, ip: '192.0.2.50', status: 400 });
+  await call('/api/requests', { body: { university: 'X', email: 'not-an-email' }, ip: '192.0.2.50', status: 400 });
+  await call('/api/requests', { body: { university: 'Y' }, ip: '192.0.2.50' });
+  await call('/api/requests', { body: { university: 'Z' }, ip: '192.0.2.50', status: 429 });
+  assert.deepEqual(supabase.tables.cartbatch_university_requests.map(row => [row.university, row.email]),
+    [['IIT Bombay', 'someone@iitb.ac.in'], ['NIT Trichy', null], ['Y', null]]);
   const maya = await signIn('Maya');
   const kiran = await signIn('Kiran');
   // A returning student keeps their account.
@@ -167,6 +179,9 @@ test('Netlify function runs the full checkout on Supabase storage', async () => 
   assert.equal(supabase.tables.cartbatch_users.length, 2);
 
   const created = (await call('/api/batches', { cookie: maya.cookie, body: item('Milkshake', 6000, true) })).content;
+  // Student-mail and staff-mail addresses share the MANIT feed.
+  const student = await signIn('Arjun', 'stu.manit.ac.in');
+  assert.ok((await call('/api/feed', { cookie: student.cookie })).content.open.some(batch => batch.id === created.id));
   const path = `/api/batches/${created.id}`;
   assert.ok((await call('/api/feed', { cookie: kiran.cookie })).content.open.some(batch => batch.id === created.id));
   await call(`${path}/join`, { cookie: kiran.cookie, body: item('Chips', 4000) });

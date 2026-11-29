@@ -27,7 +27,19 @@ export function loadConfig(env, { demo = false, listen = null } = {}) {
   if (publicUrl.username || publicUrl.password || publicUrl.search || publicUrl.hash || publicUrl.pathname !== '/' ||
       !['http:', 'https:'].includes(publicUrl.protocol)) throw new Error('Use a plain HTTP or HTTPS origin for CARTBATCH_ORIGIN.');
   const campusEntries = demo ? demoCampuses : parseCampuses(env.CARTBATCH_CAMPUSES);
-  const campuses = new Map(Object.entries(campusEntries).map(([domain, name]) => [domain.trim().toLowerCase(), String(name)]));
+  const campuses = new Map(Object.entries(campusEntries).map(([domain, name]) => [domain.trim().toLowerCase(), String(name).trim()]));
+  // Several email domains can belong to one university (staff and student mail, for example). They share one feed,
+  // keyed by the first domain listed for that university.
+  const campusList = [];
+  const canonical = new Map();
+  for (const [domain, name] of campuses) {
+    let campus = campusList.find(entry => entry.name === name);
+    if (!campus) {
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'campus';
+      campusList.push(campus = { id: campusList.some(entry => entry.id === slug) ? `${slug}-${campusList.length + 1}` : slug, name, domain });
+    }
+    canonical.set(domain, campus.domain);
+  }
   const supabaseAuth = !demo && (env.SUPABASE_URL || env.SUPABASE_PUBLISHABLE_KEY)
     ? createSupabaseAuth({ url: env.SUPABASE_URL, publishableKey: env.SUPABASE_PUBLISHABLE_KEY })
     : null;
@@ -47,7 +59,7 @@ export function loadConfig(env, { demo = false, listen = null } = {}) {
   }
   if (demo && !localOnly) throw new Error('Demo is available on loopback only.');
   return {
-    demo, port, publicUrl, origin: publicUrl.origin, campuses, supabaseAuth, resend, production, localOnly,
+    demo, port, publicUrl, origin: publicUrl.origin, campuses, campusList, canonical, supabaseAuth, resend, production, localOnly,
     retentionDays,
     minutes: Math.max(1, Math.min(60, Math.trunc(Number(env.CARTBATCH_BATCH_MINUTES) || 15))),
     maxSize: Math.max(2, Math.min(4, Math.trunc(Number(env.CARTBATCH_BATCH_SIZE) || 4))),
@@ -84,7 +96,7 @@ export async function seedDemo(store, minutes) {
 }
 
 export function createApp(config, store) {
-  const { demo, origin, publicUrl, campuses, supabaseAuth, resend, minutes, maxSize, localOnly, port } = config;
+  const { demo, origin, publicUrl, campuses, campusList, canonical, supabaseAuth, resend, minutes, maxSize, localOnly, port } = config;
   const secret = randomBytes(32);
   const challenges = new Map(); // Demo and Resend codes only; a single long-lived process is required for these modes.
   const digest = value => createHash('sha256').update(value).digest('hex');
@@ -94,6 +106,8 @@ export function createApp(config, store) {
   const sessionAge = 7 * 24 * 60 * 60;
   const cookieName = publicUrl.protocol === 'https:' ? '__Host-cartbatchSession' : 'cartbatchSession';
   const cookiePattern = new RegExp(`(?:^|; *)${cookieName}=([a-f0-9]{64})(?:;|$)`);
+  // The signed-in user as the app sees them: on their university's shared feed, or null if it isn't supported.
+  const onCampus = user => user && campuses.has(user.domain) ? { ...user, domain: canonical.get(user.domain) } : null;
   const publicUser = user => ({ id: user.id, name: user.name, domain: user.domain, campus: campuses.get(user.domain) });
   const headers = securityHeaders(config);
 
@@ -110,8 +124,11 @@ export function createApp(config, store) {
   function requestEmail(value) {
     const email = string(value, 254, 'your university email').toLowerCase();
     const match = email.match(emailPattern);
-    check(match && regularDomain.test(match[1]) && campuses.has(match[1]), 403,
-      'CartBatch isn’t available for this university email yet.');
+    if (!(match && regularDomain.test(match[1]) && campuses.has(match[1]))) {
+      const error = new Problem(403, 'CartBatch isn’t available for this university email yet.');
+      error.code = 'campus_unavailable';
+      throw error;
+    }
     return email;
   }
 
@@ -161,8 +178,7 @@ export function createApp(config, store) {
 
   async function signedIn(request) {
     const id = sessionId(request);
-    const user = id ? await store.sessionUser(id, Date.now()) : null;
-    return user && campuses.has(user.domain) ? user : null;
+    return onCampus(id ? await store.sessionUser(id, Date.now()) : null);
   }
 
   async function requireAccount(request) {
@@ -194,7 +210,7 @@ export function createApp(config, store) {
       check(/^\d{6}$/.test(code) && timingSafeEqual(challenge.hash, codeHash(email, code)), 400, 'That code doesn’t match.');
       challenges.delete(email);
     }
-    const account = await store.addUser(email, name);
+    const account = onCampus(await store.addUser(email, name));
     if (supabaseId) {
       const owner = await store.supabaseOwner(supabaseId);
       const conflicting = account.supabaseId && account.supabaseId !== supabaseId || owner && owner !== account.id;
@@ -383,6 +399,17 @@ export function createApp(config, store) {
       check(requestOrigin === origin || local && requestOrigin === url.origin, 403, 'Open CartBatch in its own browser tab.');
       if (path === '/api/auth/code') return sendCode(ip, await readJson(request, 4096));
       if (path === '/api/auth/verify') return verifyCode(request, ip, await readJson(request, 4096));
+      if (path === '/api/requests') {
+        const body = await readJson(request, 4096);
+        await rate(`request:${ip}`, 5, 3_600_000);
+        const email = string(body.email, 254, 'your email', false).toLowerCase();
+        check(!email || emailPattern.test(email), 400, 'Enter a valid email, or leave it blank.');
+        await store.addUniversityRequest({
+          id: randomUUID(), university: string(body.university, 120, 'your university’s name'), email: email || null,
+          createdAt: Date.now(),
+        });
+        return json(200, { ok: true });
+      }
       if (path === '/api/auth/logout') {
         const id = sessionId(request);
         if (id && await signedIn(request)) await requireAccount(request);
@@ -427,7 +454,7 @@ export function createApp(config, store) {
       const user = await signedIn(request);
       return json(200, {
         user: user ? publicUser(user) : null, demo, people: demo ? demoPeople : [], minutes, maxSize, feeNames,
-        campusDomain: campuses.size === 1 ? [...campuses.keys()][0] : null,
+        campuses: campusList.map(({ id, name }) => ({ id, name })),
       });
     }
     const user = await requireAccount(request);
