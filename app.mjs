@@ -196,12 +196,12 @@ export function createApp(config, store) {
   async function verifyCode(request, ip, body) {
     const email = requestEmail(body.email);
     const name = string(body.name, 40, 'your name');
-    const code = string(body.code, 6, 'the six-digit code');
+    const code = string(body.code, 10, 'the code from your email').replace(/\s/g, '');
     await rate(`verify:${ip}`, 80, 600_000);
     let supabaseId;
     if (supabaseAuth) {
       await rate(`verify:${email}`, 12, 600_000);
-      check(/^\d{6}$/.test(code), 400, 'Enter the six-digit code from your email.');
+      check(/^\d{6,10}$/.test(code), 400, 'Enter the code from your email.');
       supabaseId = await supabaseAuth.verifyCode(email, code);
     } else {
       const challenge = challenges.get(email);

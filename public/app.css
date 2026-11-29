@@ -25,7 +25,7 @@
 .sign-layout { display: grid; grid-template-columns: minmax(325px, 475px) minmax(300px, 1fr); gap: clamp(35px, 8vw, 125px); align-items: center; min-height: 530px; }
 .sign-form { max-width: 450px; padding-block: 25px; }
 .sign-form > .muted { margin: 13px 0 22px; max-width: 37ch; overflow-wrap: anywhere; }
-.sign-form input[name=code] { max-width: 15ch; font-size: 23px; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
+.sign-form input[name=code] { max-width: 19ch; font-size: 23px; letter-spacing: .18em; font-variant-numeric: tabular-nums; }
 .sign-art { background: var(--butter); position: relative; isolation: isolate; display: grid; align-content: center; aspect-ratio: 1.05; padding: 8%; overflow: clip; }
 .sign-art img { position: relative; transform: rotate(-9deg); width: 100%; height: auto; }
 .sign-art::before { content: ''; position: absolute; z-index: -1; width: 65%; aspect-ratio: 1; border-radius: 50%; background: #f1b9cd; left: 18%; top: 12%; }

@@ -81,9 +81,9 @@ function signIn(pending) {
     <section class="sign-form">
       ${pending ? '' : '<a class="back-link" href="/signin" data-nav>← Choose a different university</a>'}
       <h1 class="heading">${pending ? 'Check your email.' : `Sign in to ${escape(selectedCampus?.name ?? 'your campus')}.`}</h1>
-      <p class="muted">${pending ? `Enter the six-digit code we sent to <strong>${escape(pending.email)}</strong>.` : 'Use your university email to see who’s ordering on campus.'}</p>
+      <p class="muted">${pending ? `Enter the code we sent to <strong>${escape(pending.email)}</strong>.` : 'Use your university email to see who’s ordering on campus.'}</p>
       ${pending ? `<form class="form" id="verify">
-        <label>Verification code<input name="code" inputmode="numeric" pattern="[0-9]{6}" required maxlength="6" spellcheck="false" autocomplete="one-time-code"></label>
+        <label>Verification code<input name="code" inputmode="numeric" pattern="[0-9]{6,10}" required minlength="6" maxlength="10" spellcheck="false" autocomplete="one-time-code"></label>
         ${pending.demoCode ? `<p class="code-preview">Demo code <strong>${escape(pending.demoCode)}</strong></p>` : ''}
         ${errorLine}
         <div class="field-actions"><button class="btn" type="submit">Verify and continue</button></div>
