@@ -34,7 +34,7 @@ async function api(path, body) {
   if (!response.ok) {
     if (response.status === 401 && user?.id && options.headers?.['X-CartBatch-Account'] === user.id) sessionExpired();
     if (data.code === 'account_changed') location.reload();
-    throw Object.assign(new Error(data.error), { status: response.status });
+    throw Object.assign(new Error(data.error), { status: response.status, code: data.code });
   }
   return data;
 }
@@ -755,5 +755,7 @@ try {
   accountBar();
   await page();
 } catch (error) {
-  app.innerHTML = `<div class="empty"><h1 class="section-title">CartBatch couldn’t load.</h1><p>${escape(error.message)}</p><a class="btn" href="/signin">Try again</a></div>`;
+  app.innerHTML = error.code === 'coming_soon'
+    ? '<div class="empty"><h1 class="section-title">Coming soon.</h1><p>CartBatch is getting ready for your campus. Check back shortly.</p><a class="btn" href="/">Back to home</a></div>'
+    : `<div class="empty"><h1 class="section-title">CartBatch couldn’t load.</h1><p>${escape(error.message)}</p><a class="btn" href="/signin">Try again</a></div>`;
 }

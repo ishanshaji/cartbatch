@@ -17,7 +17,7 @@ export function runtime(env = process.env) {
 
 export function configurationError(error) {
   console.error('CartBatch configuration error:', error.message);
-  return Response.json({ error: 'CartBatch isn’t fully set up yet. The site owner needs to finish configuration.' }, {
+  return Response.json({ error: 'CartBatch is coming soon.', code: 'coming_soon' }, {
     status: 503, headers: { 'Cache-Control': 'no-store' },
   });
 }
