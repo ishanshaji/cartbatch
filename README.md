@@ -1,6 +1,6 @@
 # CartBatch
 
-CartBatch helps university students combine Instamart and Blinkit orders to reach the store’s order minimum without buying extra items they didn’t want. Students can also divide any shared fees and approve the exact checkout together. This package contains the local web app, backend, generated landing-page art, and test suite. It runs on Node.js 24 or newer with no package installation.
+CartBatch helps university students combine Instamart and Blinkit orders to reach the store’s order minimum without buying extra items they didn’t want. Students can also divide any shared fees and approve the exact checkout together. This package contains the local web app, backend, generated landing-page art, and test suite. It runs on Node.js 24 or newer with no package installation. See [Deploying to production](#deploying-to-production) for hosting it for real students.
 
 ## Run the local demo
 
@@ -47,12 +47,34 @@ CartBatch records orders, approved splits, and payments the host confirms. Check
 npm test
 ```
 
-The tests use a temporary database and cover campus isolation, private screenshots, versioned approval, exact split arithmetic, checkout changes, pickup, and persistence after restart.
+The tests use a temporary database and cover campus isolation, private screenshots, versioned approval, exact split arithmetic, checkout changes, pickup, persistence after restart, legacy-database migration, retention cleanup, the health check, proxy-aware rate limits and graceful shutdown. CI runs them on every push.
 
-## Running a campus alpha
+## Deploying to production
 
-Use one Node process with persistent SQLite storage. For a campus pilot behind a TLS reverse proxy, set `NODE_ENV=production`, set `CARTBATCH_ORIGIN` to the exact public HTTPS origin, and keep the Node listener on loopback. Have the proxy pass the original Host header and accept public traffic only over HTTPS. The app checks the public origin, sets Secure cookies and refuses demo mode in production. OTP limits use the socket peer address, so students behind the same proxy share its request limit.
+CartBatch runs as a single Node 24 process with SQLite on a persistent disk. Put a TLS reverse proxy in front of it.
 
-Before inviting students, complete a first-time and returning sign-in with an inbox you control at the exact allowed domain. Confirm a real code arrives, sign out, and verify a new code works. The included automated tests use fixtures for email delivery.
+1. **Configure.** Copy `.env.example` to `.env` (mode `600`). Set `NODE_ENV=production`, the exact public HTTPS `CARTBATCH_ORIGIN`, `CARTBATCH_CAMPUSES` and the Supabase values. The server won't start in production without a public HTTPS origin, at least one campus and an email provider, and it refuses demo mode.
+2. **Proxy.** [`deploy/Caddyfile`](deploy/Caddyfile) is a minimal example with automatic certificates. The proxy must pass the original `Host` header. Keep the Node listener on loopback. Set `CARTBATCH_TRUST_PROXY=1` only when your proxy appends `X-Forwarded-For`, so sign-in rate limits apply per student rather than to the whole campus.
+3. **Run it** with one of these:
+   - **systemd:** [`deploy/cartbatch.service`](deploy/cartbatch.service) restarts on failure, keeps data in `/var/lib/cartbatch` and sandboxes the process.
+   - **Docker:** `docker build -t cartbatch .`, then `docker run -d --env-file .env -p 127.0.0.1:4173:4173 -v cartbatch-data:/data cartbatch`. The image runs as an unprivileged user and has a built-in health check.
+4. **Monitor.** `GET /healthz` returns `200 {"ok":true}` while the database is reachable and `503` during shutdown. It answers on any Host header, so load balancers can use it. In production each request logs one JSON line (time, method, path, status, duration) to stdout. Client IPs and request bodies aren't logged. Set `CARTBATCH_ACCESS_LOG=1` to get the same log in development.
+5. **Retention.** Every hour, expired sessions are deleted, and so are batches with no activity for `CARTBATCH_RETENTION_DAYS` (default 90), along with their receipt screenshots. Set it to `0` to keep everything.
+6. **Shutdown.** On `SIGTERM` the server stops accepting connections, finishes in-flight requests (up to 10 seconds) and closes the database cleanly.
 
-Run `npm run backup` to make a consistent, verified snapshot of the real database in the configured data directory’s `backups` folder. For fictional data, run `npm run backup -- --demo`. Snapshots omit active sessions so every student signs in again after recovery. Store backups privately on a separate disk. To rehearse recovery, copy a snapshot into an empty directory as `cartbatch.sqlite` (or `demo.sqlite`), set `CARTBATCH_DATA` to that directory, then start a separate instance on a free port. A public alpha requires an operator to manage access to these files, available disk space, and backups.
+Before inviting students, complete a first-time and a returning sign-in with an inbox you control at the exact allowed domain. Confirm a real code arrives, sign out, and verify that a new code works. The automated tests use fixtures for email delivery.
+
+### Storage and upgrades
+
+Users, sessions, batches and receipts are stored in separate SQLite tables, so each request touches only the rows it needs. Databases created by earlier versions, which kept everything in one JSON document, are migrated automatically and atomically on first start. Take a backup before upgrading.
+
+### Backups
+
+Run `npm run backup` for a consistent, verified snapshot in the data directory's `backups` folder (`npm run backup -- --demo` for the fictional data). [`deploy/cartbatch-backup.timer`](deploy/cartbatch-backup.timer) schedules one daily. Snapshots omit active sessions, so every student signs in again after a recovery. Copy snapshots to a separate disk or host and keep them private, because they contain student emails and receipts.
+
+To rehearse recovery, copy a snapshot into an empty directory as `cartbatch.sqlite` (or `demo.sqlite`), set `CARTBATCH_DATA` to that directory and start a second instance on a free port.
+
+### Known limits
+
+- Run only one process per database. Sign-in codes and rate-limit counters are kept in memory, so they reset on restart and aren't shared between processes.
+- Screenshots are stored inside SQLite, up to 64 MB per batch. Watch disk usage.

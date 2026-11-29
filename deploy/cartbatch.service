@@ -1,0 +1,28 @@
+# systemd unit. Install the app in /opt/cartbatch, create a "cartbatch" system user,
+# put secrets in /opt/cartbatch/.env (mode 600), then:
+#   sudo cp deploy/cartbatch.service /etc/systemd/system/ && sudo systemctl enable --now cartbatch
+[Unit]
+Description=CartBatch
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cartbatch
+WorkingDirectory=/opt/cartbatch
+EnvironmentFile=/opt/cartbatch/.env
+Environment=NODE_ENV=production
+Environment=CARTBATCH_DATA=/var/lib/cartbatch
+StateDirectory=cartbatch
+StateDirectoryMode=0700
+ExecStart=/usr/bin/node server.mjs
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+# Caddy obtains and renews the TLS certificate automatically.
+# Replace the hostname with the one in CARTBATCH_ORIGIN.
+cartbatch.example.edu {
+	encode gzip
+	request_body {
+		max_size 6MB
+	}
+	reverse_proxy 127.0.0.1:4173
+}

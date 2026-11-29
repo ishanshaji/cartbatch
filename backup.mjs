@@ -18,9 +18,14 @@ try {
   source.prepare('VACUUM INTO ?').run(pending);
   const snapshot = new DatabaseSync(pending);
   try {
-    snapshot.exec("PRAGMA journal_mode = DELETE; UPDATE app_state SET data = json_set(data, '$.sessions', json('{}')) WHERE id = 1;");
+    snapshot.exec('PRAGMA journal_mode = DELETE');
+    const tables = new Set(snapshot.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(row => row.name));
+    if (tables.has('sessions')) snapshot.exec('DELETE FROM sessions; VACUUM;');
+    else if (tables.has('app_state')) {
+      snapshot.exec("UPDATE app_state SET data = json_set(data, '$.sessions', json('{}')) WHERE id = 1; VACUUM;");
+    }
     if (snapshot.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok' ||
-        !snapshot.prepare('SELECT 1 FROM app_state WHERE id = 1').get()) {
+        !(tables.has('users') && tables.has('batches') || tables.has('app_state'))) {
       throw new Error('The snapshot failed its integrity check.');
     }
   } finally {

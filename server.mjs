@@ -3,8 +3,8 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeE
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
 import { createSupabaseAuth } from './supabase-auth.mjs';
+import { openStore } from './store.mjs';
 import {
   allApproved, check, currentQuote, demoCampuses, demoPeople, feeNames, isMember, isOpen,
   makeQuote, memberFrom, newBatch, note, Problem, string, summary, view,
@@ -19,13 +19,25 @@ const port = Number(process.env.PORT || 4173);
 const host = process.env.CARTBATCH_HOST || '127.0.0.1';
 const publicUrl = new URL(process.env.CARTBATCH_ORIGIN || `http://localhost:${port}`);
 const origin = publicUrl.origin;
-const campusEntries = demo ? demoCampuses : JSON.parse(process.env.CARTBATCH_CAMPUSES || '{}');
+function parseCampuses(text) {
+  let value;
+  try { value = JSON.parse(text || '{}'); } catch { value = null; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Set CARTBATCH_CAMPUSES to a JSON object such as {"students.example.edu":"Example University"}.');
+  }
+  return value;
+}
+const campusEntries = demo ? demoCampuses : parseCampuses(process.env.CARTBATCH_CAMPUSES);
 const campuses = new Map(Object.entries(campusEntries).map(([domain, name]) => [domain.trim().toLowerCase(), String(name)]));
 const minutes = Math.max(1, Math.min(60, Math.trunc(Number(process.env.CARTBATCH_BATCH_MINUTES) || 15)));
 const maxSize = Math.max(2, Math.min(4, Math.trunc(Number(process.env.CARTBATCH_BATCH_SIZE) || 4)));
 const isLoopback = name => ['localhost', '127.0.0.1', '[::1]'].includes(name);
 const localOnly = ['127.0.0.1', '::1'].includes(host) && isLoopback(publicUrl.hostname);
 const production = process.env.NODE_ENV === 'production';
+const trustProxy = ['1', 'true', 'yes'].includes(String(process.env.CARTBATCH_TRUST_PROXY).toLowerCase());
+const retentionDays = Number(process.env.CARTBATCH_RETENTION_DAYS ?? 90);
+if (!Number.isFinite(retentionDays) || retentionDays < 0) throw new Error('Set CARTBATCH_RETENTION_DAYS to 0 (keep forever) or a number of days.');
+const accessLog = production || process.env.CARTBATCH_ACCESS_LOG === '1';
 if (publicUrl.username || publicUrl.password || publicUrl.search || publicUrl.hash || publicUrl.pathname !== '/' ||
     !['http:', 'https:'].includes(publicUrl.protocol)) throw new Error('Use a plain HTTP or HTTPS origin for CARTBATCH_ORIGIN.');
 if (production || !localOnly) {
@@ -41,46 +53,11 @@ if (demo && (!['127.0.0.1', '::1'].includes(host) || !isLoopback(new URL(origin)
 }
 const dataPath = resolve(process.env.CARTBATCH_DATA || join(root, 'data'), demo ? 'demo.sqlite' : 'cartbatch.sqlite');
 mkdirSync(dirname(dataPath), { recursive: true });
-const db = new DatabaseSync(dataPath);
-db.exec(`
-  PRAGMA journal_mode = WAL;
-  PRAGMA busy_timeout = 5000;
-  CREATE TABLE IF NOT EXISTS app_state (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS screenshots (id TEXT PRIMARY KEY, batch TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL);
-  CREATE INDEX IF NOT EXISTS screenshots_by_batch ON screenshots(batch);
-`);
-db.prepare('INSERT OR IGNORE INTO app_state VALUES (1, ?)').run(JSON.stringify({ users: {}, sessions: {}, batches: {}, seeded: false }));
-const loadState = db.prepare('SELECT data FROM app_state WHERE id = 1');
-const saveState = db.prepare('UPDATE app_state SET data = ? WHERE id = 1');
-const putScreenshot = db.prepare('INSERT INTO screenshots VALUES (?, ?, ?, ?)');
-const getScreenshot = db.prepare('SELECT mime, data FROM screenshots WHERE id = ? AND batch = ?');
-const screenshotUsage = db.prepare('SELECT COALESCE(SUM(length(data)), 0) AS bytes FROM screenshots WHERE batch = ?');
-const state = () => JSON.parse(loadState.get().data);
-function update(work) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const data = state();
-    const result = work(data);
-    saveState.run(JSON.stringify(data));
-    db.exec('COMMIT');
-    return result;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
-}
+const db = openStore(dataPath);
 
-function addUser(data, email, name) {
-  const existing = Object.values(data.users).find(user => user.email === email);
-  if (existing) return existing;
-  const user = { id: randomUUID(), name, email, domain: email.split('@')[1] };
-  data.users[user.id] = user;
-  return user;
-}
-
-if (demo) update(data => {
-  if (data.seeded) return;
-  const [kiran, maya, dev, isha] = demoPeople.map(person => addUser(data, person.email, person.name));
+if (demo) db.transaction(() => {
+  if (db.flag('seeded')) return;
+  const [kiran, maya, dev, isha] = demoPeople.map(person => db.addUser(person.email, person.name));
   for (const [user, name, store, estimate, willing, notes] of [
     [maya, 'Strawberry milkshake', 'Instamart', 4000, true, 'Picking up by the library. Happy to host.'],
     [dev, 'Salted potato chips', 'Blinkit', 4500, false, 'Anyone else ordering before evening class?'],
@@ -89,9 +66,9 @@ if (demo) update(data => {
   ]) {
     const link = store === 'Blinkit' ? 'https://blinkit.com/' : 'https://instamart.in/';
     const batch = newBatch(user, { name, store, estimate, willing, notes, link, quantity: 1 }, minutes);
-    data.batches[batch.id] = batch;
+    db.saveBatch(batch);
   }
-  data.seeded = true;
+  db.setFlag('seeded');
 });
 
 const secret = randomBytes(32);
@@ -105,6 +82,12 @@ const sessionAge = 7 * 24 * 60 * 60;
 const cookieName = publicUrl.protocol === 'https:' ? '__Host-cartbatchSession' : 'cartbatchSession';
 const cookiePattern = new RegExp(`(?:^|; *)${cookieName}=([a-f0-9]{64})(?:;|$)`);
 const publicUser = user => ({ id: user.id, name: user.name, domain: user.domain, campus: campuses.get(user.domain) });
+
+// Behind a TLS proxy every request comes from the proxy; it appends the real peer to X-Forwarded-For.
+function clientAddress(req) {
+  const forwarded = trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim();
+  return forwarded || req.socket.remoteAddress;
+}
 
 function rate(key, limit, window) {
   const now = Date.now();
@@ -125,7 +108,7 @@ function requestEmail(value) {
 
 async function sendCode(req, res, body) {
   const email = requestEmail(body.email);
-  rate(`send:${req.socket.remoteAddress}`, 30, 600_000);
+  rate(`send:${clientAddress(req)}`, 30, 600_000);
   rate(`send:${email}`, 5, 600_000);
   if (supabase) {
     await supabase.sendCode(email);
@@ -168,14 +151,14 @@ function sessionId(req) {
   return value ? digest(value) : '';
 }
 
-function signedIn(req, data) {
-  const session = data.sessions[sessionId(req)];
-  const user = session?.until > Date.now() && data.users[session.userId];
+function signedIn(req) {
+  const userId = db.sessionUser(sessionId(req), Date.now());
+  const user = userId && db.user(userId);
   return user && campuses.has(user.domain) ? user : null;
 }
 
-function requireAccount(req, data) {
-  const user = signedIn(req, data);
+function requireAccount(req) {
+  const user = signedIn(req);
   check(user, 401, 'Sign in with your university email.');
   const expected = req.headers['x-cartbatch-account'];
   if (expected && expected !== user.id) {
@@ -190,7 +173,7 @@ async function verifyCode(req, res, body) {
   const email = requestEmail(body.email);
   const name = string(body.name, 40, 'your name');
   const code = string(body.code, 6, 'the six-digit code');
-  rate(`verify:${req.socket.remoteAddress}`, 80, 600_000);
+  rate(`verify:${clientAddress(req)}`, 80, 600_000);
   let supabaseId;
   if (supabase) {
     rate(`verify:${email}`, 12, 600_000);
@@ -204,17 +187,17 @@ async function verifyCode(req, res, body) {
     challenges.delete(email);
   }
   const value = randomBytes(32).toString('hex');
-  const user = update(data => {
-    const account = addUser(data, email, name);
+  const user = db.transaction(() => {
+    const account = db.addUser(email, name);
     if (supabaseId) {
-      const conflicting = account.supabaseId && account.supabaseId !== supabaseId ||
-        Object.values(data.users).some(candidate => candidate.id !== account.id && candidate.supabaseId === supabaseId);
+      const owner = db.supabaseOwner(supabaseId);
+      const conflicting = account.supabaseId && account.supabaseId !== supabaseId || owner && owner !== account.id;
       check(!conflicting, 403, 'This email can’t be linked to your CartBatch account.');
-      account.supabaseId = supabaseId;
+      if (!account.supabaseId) db.linkSupabase(account.id, supabaseId);
     }
-    for (const [id, entry] of Object.entries(data.sessions)) if (entry.until <= Date.now()) delete data.sessions[id];
-    delete data.sessions[sessionId(req)];
-    data.sessions[digest(value)] = { userId: account.id, until: Date.now() + sessionAge * 1000 };
+    const previous = sessionId(req);
+    if (previous) db.deleteSession(previous);
+    db.createSession(digest(value), account.id, Date.now() + sessionAge * 1000);
     return account;
   });
   res.setHeader('Set-Cookie', sessionCookie(value, sessionAge));
@@ -258,8 +241,8 @@ function screenshotFrom(value) {
   return { id: randomUUID(), mime, data };
 }
 
-function findBatch(data, id, user) {
-  const batch = data.batches[id];
+function findBatch(id, user) {
+  const batch = db.batch(id);
   check(batch && batch.domain === user.domain, 404, 'This batch couldn’t be found.');
   return batch;
 }
@@ -317,9 +300,9 @@ function mutateBatch(batch, user, action, body) {
       const quote = makeQuote(batch, body, screenshot);
       check(upload || storeBill(previous) === storeBill(quote), 400, 'Upload a fresh checkout screenshot when the store bill changes.');
       if (upload) {
-        check(screenshotUsage.get(batch.id).bytes + upload.data.length <= 64 * 1024 * 1024, 409,
+        check(db.screenshotBytes(batch.id) + upload.data.length <= 64 * 1024 * 1024, 409,
           'This batch has reached its receipt storage limit. Start a new batch to approve a different bill.');
-        putScreenshot.run(upload.id, batch.id, upload.mime, upload.data);
+        db.putScreenshot(upload.id, batch.id, upload.mime, upload.data);
       }
       batch.quotes.push(quote);
       batch.currentVersion = quote.version;
@@ -392,18 +375,28 @@ function mutateBatch(batch, user, action, body) {
 const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.png': 'image/png', '.webp': 'image/webp', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' };
 
+const fileCache = new Map();
 function staticFile(res, pathname) {
   const file = pathname === '/' ? 'index.html' : /^\/(?:signin|campus)(?:\/[-a-z0-9]+)?\/?$/i.test(pathname) ? 'app.html' :
     /^\/(?:assets\/)?[a-z][a-z0-9.-]*\.(?:css|js|webp|png|ttf|svg)$/.test(pathname) ? pathname.slice(1) : '';
   check(file, 404, 'This page couldn’t be found.');
-  let data;
-  try { data = readFileSync(join(root, 'public', file)); }
-  catch { throw new Problem(404, 'This file couldn’t be found.'); }
-  res.writeHead(200, { 'Content-Type': contentTypes[extname(file)], 'Cache-Control': 'no-cache' });
+  let data = fileCache.get(file);
+  if (!data) {
+    try { data = readFileSync(join(root, 'public', file)); }
+    catch { throw new Problem(404, 'This file couldn’t be found.'); }
+    if (production) fileCache.set(file, data);
+  }
+  // Fonts and images never change in place; pages, styles and scripts revalidate so deploys take effect.
+  const cache = production && file.startsWith('assets/') ? 'public, max-age=86400' : 'no-cache';
+  res.writeHead(200, { 'Content-Type': contentTypes[extname(file)], 'Content-Length': data.length, 'Cache-Control': cache });
   res.end(data);
 }
 
 async function route(req, res) {
+  if (req.url === '/healthz' && ['GET', 'HEAD'].includes(req.method)) {
+    check(db.ping() && !shuttingDown, 503, 'Unavailable');
+    return json(res, 200, { ok: true });
+  }
   const requestOrigin = URL.parse(`http://${req.headers.host || 'invalid'}`);
   const local = localOnly && requestOrigin && req.headers.host === requestOrigin.host &&
     isLoopback(requestOrigin.hostname) && requestOrigin.port === String(port);
@@ -422,75 +415,80 @@ async function route(req, res) {
     if (path === '/api/auth/verify') return verifyCode(req, res, await readJson(req, 4096));
     if (path === '/api/auth/logout') {
       const id = sessionId(req);
-      if (id && state().sessions[id]) update(data => {
-        if (signedIn(req, data)) requireAccount(req, data);
-        delete data.sessions[id];
-      });
+      if (id && signedIn(req)) requireAccount(req);
+      if (id) db.deleteSession(id);
       res.setHeader('Set-Cookie', sessionCookie('', 0));
       return json(res, 200, { ok: true });
     }
     const quoting = batchPath?.[2] === 'quote' && !batchPath[3];
     {
-      const data = state();
-      const user = requireAccount(req, data);
+      const user = requireAccount(req);
       if (quoting) {
-        const batch = findBatch(data, batchPath[1], user);
+        const batch = findBatch(batchPath[1], user);
         check(isMember(batch, user), 404, 'This batch couldn’t be found.');
         check(batch.hostId === user.id && ['open', 'checkout'].includes(batch.status), 403, 'Only the host can edit checkout before ordering.');
         rate(`quote:${user.id}`, 12, 600_000);
       }
     }
     const body = await readJson(req, quoting ? 5_650_000 : 12_000);
-    const result = update(data => {
-      const user = requireAccount(req, data);
+    const result = db.transaction(() => {
+      const user = requireAccount(req);
       if (path === '/api/batches') {
         rate(`create:${user.id}`, 8, 60_000);
         const batch = newBatch(user, body, minutes);
-        data.batches[batch.id] = batch;
+        db.saveBatch(batch);
         return view(batch, user, maxSize);
       }
       check(batchPath?.[2] && !batchPath[3], 404, 'This action couldn’t be found.');
-      const batch = findBatch(data, batchPath[1], user);
+      const batch = findBatch(batchPath[1], user);
       mutateBatch(batch, user, batchPath[2], body);
+      db.saveBatch(batch);
       return isMember(batch, user) ? view(batch, user, maxSize) : { ok: true };
     });
     return json(res, 200, result);
   }
   check(method === 'GET', 405, 'This method isn’t supported.');
-  const data = state();
   if (path === '/api/config') {
-    const user = signedIn(req, data);
+    const user = signedIn(req);
     return json(res, 200, {
     user: user ? publicUser(user) : null, demo, people: demo ? demoPeople : [], minutes, maxSize, feeNames,
     campusDomain: campuses.size === 1 ? [...campuses.keys()][0] : null,
     });
   }
-  const user = requireAccount(req, data);
+  const user = requireAccount(req);
   if (path === '/api/feed') {
-    const scoped = Object.values(data.batches).filter(batch => batch.domain === user.domain);
+    const scoped = db.feed(user.domain, user.id, Date.now(), 300);
     const ordered = scoped.map(batch => summary(batch, user, maxSize)).sort((a, b) => b.updatedAt - a.updatedAt);
     return json(res, 200, { open: ordered.filter(batch => batch.joinable), mine: ordered.filter(batch => batch.mine) });
   }
   check(batchPath, 404, 'This page couldn’t be found.');
-  const batch = findBatch(data, batchPath[1], user);
+  const batch = findBatch(batchPath[1], user);
   check(isMember(batch, user), 404, 'This batch couldn’t be found.');
   if (!batchPath[2]) return json(res, 200, view(batch, user, maxSize));
   check(batchPath[2] === 'screenshot' && batchPath[3], 404, 'This file couldn’t be found.');
   check(batch.quotes.some(quote => quote.screenshot === batchPath[3] && quote.shares.some(share => share.userId === user.id)),
     404, 'This screenshot couldn’t be found.');
-  const screenshot = getScreenshot.get(batchPath[3], batch.id);
+  const screenshot = db.getScreenshot(batchPath[3], batch.id);
   check(screenshot, 404, 'This screenshot couldn’t be found.');
   res.writeHead(200, { 'Content-Type': screenshot.mime, 'Cache-Control': 'private, no-store' });
   res.end(screenshot.data);
 }
 
-const server = createServer({ headersTimeout: 15_000, requestTimeout: 60_000 }, (req, res) => {
+let shuttingDown = false;
+const server = createServer({ headersTimeout: 15_000, requestTimeout: 60_000, keepAliveTimeout: 5_000 }, (req, res) => {
+  const started = performance.now();
+  if (accessLog && req.url !== '/healthz') res.on('finish', () => console.log(JSON.stringify({
+    at: new Date().toISOString(), method: req.method, path: req.url.split('?')[0], status: res.statusCode,
+    ms: Math.round(performance.now() - started),
+  })));
   if (publicUrl.protocol === 'https:') res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
   res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  if (shuttingDown) res.setHeader('Connection', 'close');
   route(req, res).catch(error => {
     const status = error instanceof Problem ? error.status : 500;
     if (!req.complete && !res.headersSent) res.setHeader('Connection', 'close');
@@ -500,7 +498,29 @@ const server = createServer({ headersTimeout: 15_000, requestTimeout: 60_000 }, 
     else res.end();
   });
 });
-server.listen(port, host, () => console.log(`CartBatch ${demo ? 'demo ' : ''}is ready at ${origin}`));
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.on(signal, () => server.close(() => { db.close(); process.exit(0); }));
+
+function housekeeping() {
+  try {
+    const now = Date.now();
+    const removed = db.purge(now, retentionDays ? now - retentionDays * 86_400_000 : 0);
+    if (removed.batches) console.log(`Removed ${removed.batches} batch(es) inactive for over ${retentionDays} days.`);
+  } catch (error) {
+    console.error('Housekeeping failed:', error);
+  }
 }
+housekeeping();
+const housekeepingTimer = setInterval(housekeeping, 3_600_000);
+housekeepingTimer.unref();
+
+server.listen(port, host, () => console.log(`CartBatch ${demo ? 'demo ' : ''}is ready at ${origin}`));
+
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`Received ${signal}. Finishing open requests…`);
+  clearInterval(housekeepingTimer);
+  setTimeout(() => { console.error('Shutdown timed out; exiting.'); process.exit(1); }, 10_000).unref();
+  server.close(() => { db.close(); process.exit(0); });
+  server.closeIdleConnections();
+}
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => shutdown(signal));

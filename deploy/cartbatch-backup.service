@@ -1,0 +1,9 @@
+[Unit]
+Description=CartBatch backup snapshot
+
+[Service]
+Type=oneshot
+User=cartbatch
+WorkingDirectory=/opt/cartbatch
+Environment=CARTBATCH_DATA=/var/lib/cartbatch
+ExecStart=/usr/bin/node backup.mjs

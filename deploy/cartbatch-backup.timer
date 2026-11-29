@@ -1,0 +1,10 @@
+# Daily verified snapshot. Pair with cartbatch-backup.service and copy snapshots off this disk.
+[Unit]
+Description=Daily CartBatch backup
+
+[Timer]
+OnCalendar=*-*-* 04:15
+Persistent=true
+
+[Install]
+WantedBy=timers.target
