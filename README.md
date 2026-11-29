@@ -64,6 +64,18 @@ CartBatch runs as a single Node 24 process with SQLite on a persistent disk. Put
 
 Before inviting students, complete a first-time and a returning sign-in with an inbox you control at the exact allowed domain. Confirm a real code arrives, sign out, and verify that a new code works. The automated tests use fixtures for email delivery.
 
+### Free hosting on your own server
+
+[Oracle Cloud Always Free](https://www.oracle.com/cloud/free/) (an Ampere A1 VM) and the [Google Cloud free tier](https://cloud.google.com/free/docs/free-cloud-features#compute) (an e2-micro VM in a US region) both give you a free Linux server you fully control. Create an **Ubuntu 24.04** VM, allow inbound TCP **80** and **443** in the provider's firewall (Oracle: VCN security list; Google: tick "Allow HTTP/HTTPS traffic"), SSH in, and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ishanshaji/cartbatch/main/deploy/install.sh | sudo bash
+```
+
+The [installer](deploy/install.sh) installs Node 24 and Caddy, asks for your Supabase URL, publishable key and campus domains, gets an HTTPS certificate, and starts CartBatch with daily backups. Without a domain, it uses `<server-ip>.sslip.io`, a free hostname that points at your server. To use your own domain, point it at the server and pass `DOMAIN=cartbatch.example.edu`. Run the installer again to deploy updates. For a private repository, pass `REPO_URL=https://<token>@github.com/owner/repo.git`.
+
+After installing, add the site URL to Supabase under **Authentication → URL Configuration**.
+
 ### Storage and upgrades
 
 Users, sessions, batches and receipts are stored in separate SQLite tables, so each request touches only the rows it needs. Databases created by earlier versions, which kept everything in one JSON document, are migrated automatically and atomically on first start. Take a backup before upgrading.
