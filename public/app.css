@@ -262,5 +262,5 @@ dialog::backdrop { background: #171c33a0; }
 
 /* Yellow "butter" surfaces keep dark text in both themes. */
 .sign-art, .join-estimate, .pickup-poster, .empty-art, .personal-share, .receipt-total {
-  --ink: #171c33; --muted: #55596b; --blue: #203ab6; color: var(--ink);
+  --ink: #171c33; --paper: #f8f7f3; --muted: #55596b; --blue: #203ab6; color: var(--ink);
 }
