@@ -112,6 +112,12 @@ function profile() {
         ${option('system', 'System')}${option('light', 'Light')}${option('dark', 'Dark')}
       </fieldset>
     </section>
+    <section class="profile-section" aria-labelledby="help-title">
+      <h2 class="section-title" id="help-title">Help &amp; feedback</h2>
+      <p class="muted">Stuck, found a bug or want your university added? Talk to us on Discord.</p>
+      <div class="field-actions"><a class="btn secondary" href="https://discord.gg/SJAydsDwAx" target="_blank" rel="noopener">Join our Discord ↗</a>
+        <a class="btn quiet" href="/terms">Terms</a><a class="btn quiet" href="/privacy">Privacy</a></div>
+    </section>
     <section class="profile-section danger-zone" aria-labelledby="account-title">
       <h2 class="section-title" id="account-title">Account</h2>
       <p class="muted">Signing out ends your session on this device. Sign in again any time with a code sent to your university email.</p>
@@ -156,6 +162,7 @@ function signIn(pending) {
         <label>University email<input name="email" type="email" required maxlength="254" autocapitalize="none" spellcheck="false" autocomplete="email"></label>
         ${errorLine}
         <div class="field-actions"><button class="btn" type="submit">Send sign-in code</button></div>
+        <p class="fine-print">By continuing you agree to the <a href="/terms">Terms</a> and <a href="/privacy">Privacy Policy</a>.</p>
       </form>${demo}`}
     </section>
     <div class="sign-art" aria-hidden="true"><img src="/assets/basket.webp" width="1200" height="900" alt="">
@@ -271,7 +278,7 @@ function board() {
         <div id="feed-rows"></div>
       </section>
       <aside class="campus-aside">
-        <div class="pickup-poster"><h2>Share a cart.</h2><p>Reach the order minimum together.</p><img src="/assets/basket.webp" width="1200" height="900" alt=""></div>
+        <div class="pickup-poster"><h2>₹99 min? Not again.</h2><p>No more small-cart fees. Batch with campus mates and hit the minimum together.</p><img src="/assets/basket.webp" width="1200" height="900" alt=""></div>
         <p class="aside-note">Requests accept new members for ${config.minutes} minutes or until the batch reaches ${config.maxSize} people.</p>
         <p class="aside-note">Prices in the feed are estimates. Your host posts the exact split in the batch chat.</p>
       </aside>

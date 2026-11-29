@@ -111,6 +111,10 @@
 .footer { padding: 27px 0; }
 .footer .frame { display: flex; justify-content: space-between; align-items: center; gap: 15px; }
 .footer .frame > span { font-size: 14px; color: var(--muted); }
+.footer .frame { flex-wrap: wrap; }
+.footer-links { display: flex; gap: 18px; font-size: 14px; font-weight: 700; }
+.footer-links a { text-decoration: none; }
+.footer-links a:hover { text-decoration: underline; text-underline-offset: 3px; }
 [data-enter] { transition: opacity .55s ease-out, transform .55s cubic-bezier(.2, .7, .2, 1); }
 [data-enter].waiting { opacity: 0; transform: translateY(16px); }
 @keyframes arrive { from { opacity: .45; transform: translateY(18px); } to { opacity: 1; transform: none; } }

@@ -32,7 +32,7 @@ const contentTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; c
 const fileCache = new Map();
 
 function staticFile(res, pathname) {
-  const file = pathname === '/' ? 'index.html' : /^\/(?:signin|campus|universities|profile)(?:\/[-a-z0-9]+)?\/?$/i.test(pathname) ? 'app.html' :
+  const file = pathname === '/' ? 'index.html' : /^\/(?:terms|privacy)\/?$/.test(pathname) ? `${pathname.replace(/\//g, '')}.html` : /^\/(?:signin|campus|universities|profile)(?:\/[-a-z0-9]+)?\/?$/i.test(pathname) ? 'app.html' :
     /^\/(?:assets\/)?[a-z][a-z0-9.-]*\.(?:css|js|webp|png|ttf|svg)$/.test(pathname) ? pathname.slice(1) : '';
   let data = file && fileCache.get(file);
   if (file && !data) {
