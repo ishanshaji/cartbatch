@@ -56,7 +56,6 @@ export function openStore(path) {
     deleteScreenshots: db.prepare('DELETE FROM screenshots WHERE batch = ?'),
     putScreenshot: db.prepare('INSERT INTO screenshots VALUES (?, ?, ?, ?)'),
     getScreenshot: db.prepare('SELECT mime, data FROM screenshots WHERE id = ? AND batch = ?'),
-    screenshotUsage: db.prepare('SELECT COALESCE(SUM(length(data)), 0) AS bytes FROM screenshots WHERE batch = ?'),
   };
 
   function transaction(work) {
@@ -94,11 +93,15 @@ export function openStore(path) {
   });
   q.setMeta.run('schema', String(schemaVersion));
 
+  const attempts = new Map();
+  const userFromSession = db.prepare(`SELECT u.id, u.email, u.name, u.domain, u.supabase_id AS supabaseId
+    FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.until > ?`);
+
   return {
     transaction,
     ping: () => db.prepare('SELECT 1 AS ok').get().ok === 1,
     flag: key => q.meta.get(key)?.value === '1',
-    setFlag: key => q.setMeta.run(key, '1'),
+    setFlag: key => { q.setMeta.run(key, '1'); },
 
     user: id => q.userById.get(id) ?? null,
     addUser(email, name) {
@@ -109,19 +112,38 @@ export function openStore(path) {
       return user;
     },
     supabaseOwner: supabaseId => q.userBySupabase.get(supabaseId)?.id ?? null,
-    linkSupabase: (userId, supabaseId) => q.linkSupabase.run(supabaseId, userId),
+    linkSupabase: (userId, supabaseId) => { q.linkSupabase.run(supabaseId, userId); },
 
-    sessionUser: (id, now) => (id && q.session.get(id, now)?.userId) || null,
-    createSession: (id, userId, until) => q.insertSession.run(id, userId, until),
-    deleteSession: id => q.deleteSession.run(id),
+    sessionUser: (id, now) => (id && userFromSession.get(id, now)) || null,
+    createSession: (id, userId, until) => { q.insertSession.run(id, userId, until); },
+    deleteSession: id => { q.deleteSession.run(id); },
 
     batch: id => { const row = q.batch.get(id); return row ? JSON.parse(row.data) : null; },
+    createBatch: batch => transaction(() => saveBatch(batch)),
     saveBatch,
+    // Runs `work` on the stored batch and saves the result atomically. `work` may throw to abort.
+    updateBatch: (id, work) => transaction(() => {
+      const row = q.batch.get(id);
+      const batch = row ? JSON.parse(row.data) : null;
+      const result = work(batch);
+      saveBatch(batch);
+      return result;
+    }),
     feed: (domain, userId, now, limit) => q.feed.all(domain, now, userId, limit).map(row => JSON.parse(row.data)),
 
-    putScreenshot: (id, batch, mime, data) => q.putScreenshot.run(id, batch, mime, data),
-    getScreenshot: (id, batch) => q.getScreenshot.get(id, batch),
-    screenshotBytes: batch => q.screenshotUsage.get(batch).bytes,
+    putScreenshot: (id, batch, mime, data) => { q.putScreenshot.run(id, batch, mime, data); },
+    getScreenshot: (id, batch) => q.getScreenshot.get(id, batch) ?? null,
+
+    // Fixed-window counter. Kept in memory: the local server is a single process.
+    hit(key, limit, window) {
+      const now = Date.now();
+      for (const [id, entry] of attempts) if (entry.until <= now) attempts.delete(id);
+      const entry = attempts.get(key) ?? { count: 0, until: now + window };
+      if (entry.count >= limit) return false;
+      entry.count++;
+      attempts.set(key, entry);
+      return true;
+    },
 
     // Removes expired sessions and batches with no activity since `before`, including their receipts.
     purge(now, before) {

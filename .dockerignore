@@ -8,3 +8,6 @@ node_modules
 *.sqlite
 *.sqlite-*
 Start CartBatch.cmd
+netlify
+netlify.toml
+.netlify

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { newBatch } from '../domain.mjs';
-import { openStore } from '../store.mjs';
+import { openStore } from '../store-sqlite.mjs';
 
 const item = { name: 'Milk', estimate: 4000, willing: true, store: 'Instamart', quantity: 1, link: 'https://instamart.in/' };
 
@@ -37,7 +37,7 @@ test('a single-document database migrates into tables without losing data', asyn
 
     const store = openStore(path);
     assert.equal(store.user('u1').supabaseId, 'sb-1');
-    assert.equal(store.sessionUser('s1', Date.now()), 'u1');
+    assert.equal(store.sessionUser('s1', Date.now()).id, 'u1');
     assert.equal(store.batch(batch.id).members[0].item.name, 'Milk');
     assert.deepEqual(store.feed('ridgeway.example', 'u1', Date.now(), 10).map(entry => entry.id), [batch.id]);
     assert.equal(store.feed('lakeview.example', 'u2', Date.now(), 10).length, 0);
@@ -66,9 +66,9 @@ test('housekeeping removes expired sessions and inactive batches with their rece
 
     assert.deepEqual(store.purge(Date.now(), Date.now() - 90 * 86_400_000), { sessions: 1, batches: 1 });
     assert.equal(store.batch(old.id), null);
-    assert.equal(store.getScreenshot('shot', old.id), undefined);
+    assert.equal(store.getScreenshot('shot', old.id), null);
     assert.ok(store.batch(fresh.id));
-    assert.equal(store.sessionUser('live', Date.now()), user.id);
+    assert.equal(store.sessionUser('live', Date.now()).id, user.id);
     store.close();
   } finally {
     await rm(dir, { recursive: true, force: true });

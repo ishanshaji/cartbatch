@@ -463,7 +463,7 @@ function quoteForm() {
   const form = showDialog(quote ? 'Edit final checkout' : 'Build final checkout', `<form class="form">
     <label>Checkout screenshot
       <input name="screenshot" type="file" accept="image/png,image/jpeg,image/webp" ${quote ? '' : 'required'}>
-      <span class="hint">Crop out the address, phone number, and payment details. PNG, JPEG or WebP up to 4 MB.${quote ? ' Upload a new screenshot if the store bill changed.' : ''}</span>
+      <span class="hint">Crop out the address, phone number, and payment details. PNG, JPEG or WebP up to 3 MB.${quote ? ' Upload a new screenshot if the store bill changed.' : ''}</span>
     </label>
     <fieldset><legend>Actual items per person (₹)</legend>
       ${batch.members.map(member => `<div class="quote-item-fields">
@@ -498,7 +498,7 @@ function quoteForm() {
     ${formFooter(quote ? 'Publish revised checkout' : 'Pin final checkout')}
   </form>`, { wide: true, submit: async form => {
     const file = form.elements.screenshot.files[0];
-    if (file?.size > 4 * 1024 * 1024) throw new Error('Choose a screenshot under 4 MB.');
+    if (file?.size > 3 * 1024 * 1024) throw new Error('Choose a screenshot under 3 MB.');
     const screenshot = file ? await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
