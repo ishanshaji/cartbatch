@@ -32,7 +32,8 @@ async function api(path, body) {
     options.headers = { ...options.headers, 'X-CartBatch-Account': user.id };
   }
   const response = await fetch(`/api${path}`, options);
-  const data = await response.json();
+  // A platform error page (timeout, outage) isn't JSON; show a plain message instead of a parser error.
+  const data = await response.json().catch(() => ({ error: 'CartBatch took too long to respond. Try again in a moment.' }));
   if (!response.ok) {
     if (response.status === 401 && user?.id && options.headers?.['X-CartBatch-Account'] === user.id) sessionExpired();
     if (data.code === 'account_changed') location.reload();

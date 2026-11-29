@@ -14,8 +14,9 @@ export function createSupabaseAuth({ url, publishableKey, request = fetch }) {
         method: 'POST',
         headers: { apikey: publishableKey, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
-        // Sending goes through the project's SMTP provider, which can take 10+ seconds.
-        signal: AbortSignal.timeout(30_000),
+        // Sending goes through the project's SMTP provider and can be slow, but the answer must arrive before the
+        // hosting platform's own request limit so students see a real message.
+        signal: AbortSignal.timeout(20_000),
         redirect: 'error',
       });
       const data = await response.json().catch(() => null);
