@@ -1,0 +1,36 @@
+@font-face { font-family: 'Barlow Condensed'; src: url('/assets/barlow-condensed-black.ttf') format('truetype'); font-weight: 900; font-display: swap; }
+@font-face { font-family: Barlow; src: url('/assets/barlow-regular.ttf') format('truetype'); font-weight: 400; font-display: swap; }
+@font-face { font-family: Barlow; src: url('/assets/barlow-bold.ttf') format('truetype'); font-weight: 700; font-display: swap; }
+:root {
+  --ink: #171c33;
+  --paper: #f8f7f3;
+  --blue: #203ab6;
+  --butter: #f9ec92;
+  --pink: #f3c7d6;
+  --muted: #55596b;
+  --display: 'Barlow Condensed', Impact, 'Arial Narrow', sans-serif;
+  --body: Barlow, 'Segoe UI', Arial, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; color: var(--ink); background: var(--paper); font: 16px/1.5 var(--body); }
+button, input, textarea, select { font: inherit; }
+button, [role=button] { cursor: pointer; }
+button:disabled { cursor: default; }
+a { color: inherit; }
+img { max-width: 100%; display: block; }
+h1, h2, h3, p, dl, dd { margin: 0; }
+button, a, input, textarea, select, summary { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid #515fee; outline-offset: 4px; }
+[hidden] { display: none !important; }
+.skip { position: fixed; z-index: 10; inset: 8px auto auto 12px; padding: 10px 14px; background: white; transform: translateY(-160%); }
+.skip:focus { transform: translateY(0); }
+.brand { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; font-size: 25px; font-weight: 900; letter-spacing: -.085em; line-height: 1; white-space: nowrap; }
+.brand-stop { color: var(--blue); margin-left: -7px; }
+.brand-mark { position: relative; display: inline-block; width: 23px; height: 17px; flex: 0 0 23px; margin-top: 5px; transform: rotate(-9deg); }
+.brand-mark::before { content: ''; position: absolute; top: -6px; left: 6px; width: 11px; height: 10px; border: 2px solid currentColor; border-radius: 7px 7px 0 0; }
+.brand-mark::after { content: ''; position: absolute; inset: 2px 0 0; background: currentColor; clip-path: polygon(0 0,100% 0,86% 100%,14% 100%,0 0,27% 23%,33% 76%,42% 76%,38% 23%,27% 23%,0 0,48% 23%,48% 76%,57% 76%,57% 23%,48% 23%,0 0,66% 23%,62% 76%,71% 76%,77% 23%,66% 23%); }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+}
